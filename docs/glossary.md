@@ -1,25 +1,37 @@
 # Glossary
 
-The vocabulary of lassie-whistle. New user-facing concepts are defined here before they appear in the config, the comments whistle writes, or the code. Lassie terms (run, project, workflow, coordinator, answer, message, event stream) keep the meaning they have in [Lassie's glossary](https://github.com/kasappeal/lassie/blob/main/docs/glossary.md).
+The vocabulary of lassie-whistle. New user-facing concepts are defined here before they appear in the config, the reports, or the code. Lassie terms (run, project, workflow, coordinator, answer, message, event stream) keep the meaning they have in [Lassie's glossary](https://github.com/kasappeal/lassie/blob/main/docs/glossary.md).
 
-**whistle** — this service. It watches GitHub issues, starts Lassie runs for them, and reports back on the issue. It only talks to Lassie through Lassie's public HTTP API; Lassie knows nothing about whistle or GitHub.
+## Core
 
-**Watched repo** — a GitHub repository listed under `github.repos` in the [configuration](configuration.md), mapped to exactly one Lassie project. whistle ignores every repository that is not listed.
+**whistle** — this service. It starts Lassie runs from outside platforms and reports back there. It only talks to Lassie through Lassie's public HTTP API; Lassie knows nothing about whistle.
 
-**Filter** — the per-repo conditions an issue must meet to start a run: `assignee` (one GitHub login) and `labels` (the issue must have all of them). Either, both, or none can be set. With no filter, an issue matches only when an allowed user opened it.
+**Core** — the platform-independent part of whistle: links, the Lassie API, the event stream, reports, and choosing between answer and message. See the [flow](flow.md).
 
-**Allowed user** — a GitHub login listed in `github.allowed_users` (default: the token owner). Only allowed users can start a run through an unfiltered repo or talk to a run with a command comment. Everyone else is ignored.
+**Connector** — the code that connects one platform to the core: it detects work and replies there, calls the core, and posts reports there. Built in (`github`) or an outside npm package. Several connectors of the same type can run side by side under different names. See the [connector API](connector-api.md).
 
-**Matching issue** — an open issue (not a pull request) in a watched repo that passes the repo's filter.
+**Thread** — the place on a platform where one piece of work is discussed: a GitHub issue, a Slack thread, a Linear issue. A connector identifies it with a stable thread ID.
 
-**Link** — whistle's record that an issue belongs to a Lassie run. An issue has at most one link. While the linked run exists in Lassie, the issue never starts another run; when there is no link, or the linked run was deleted, a matching issue starts a new run.
+**Trigger** — a connector's request to start a run for a thread.
 
-**Baseline** — on its very first start, whistle records the issues that already match and does not start runs for them (unless `github.ignore_existing` is `false`). A baselined issue starts a run only after it stops matching and matches again (for example, it is unassigned and assigned again).
+**Reply** — text from a thread that a connector has decided is meant for the thread's run. The core sends it as an answer when the run is `waiting_for_user`, as a message otherwise.
 
-**Command comment** — an issue comment whose body starts with `/lassie`, written by an allowed user on a linked issue. The text after `/lassie` goes to the linked run: as an **answer** when the run is `waiting_for_user`, as a **message** otherwise. Every other comment is ignored.
+**Link** — the core's record that a thread belongs to a Lassie run. A thread has at most one link. While the linked run exists in Lassie, a trigger for the thread does nothing; when there is no link, or the linked run was deleted, a trigger starts a new run.
 
-**Report** — a comment whistle writes on the issue: when the run starts, when it needs the user, and when it settles. Each report is a new comment.
+**Report** — what the core tells a thread about its run: started, needs the user, recovered, succeeded, failed, cancelled. The connector decides how it looks.
 
-**Marker** — the hidden HTML comment `<!-- lassie-whistle -->` at the end of every report. whistle posts with the user's own token, so its reports look like the user's comments; the marker is how whistle recognizes and skips its own comments.
+**Event cursor** — the sequence number of the last Lassie event the core has handled. The core resumes the Lassie event stream from it (`Last-Event-ID`), so events that happened while whistle was down are not lost.
 
-**Event cursor** — the sequence number of the last Lassie event whistle has handled. whistle resumes the Lassie event stream from it (`Last-Event-ID`), so events that happened while whistle was down are not lost.
+## GitHub connector
+
+**Watched repo** — a repository listed in the GitHub connector's `repos`, mapped to one Lassie project. Every other repository is ignored.
+
+**Filter** — the per-repo conditions an issue must meet to trigger: `assignee` (one GitHub login) and `labels` (all of them). Either, both, or none. With no filter, an issue matches only when an allowed user opened it.
+
+**Allowed user** — a GitHub login in the connector's `allowed_users` (default: the token owner). Only allowed users can trigger through an unfiltered repo or send command comments.
+
+**Baseline** — on the connector's first start, the issues that already match are recorded and do not trigger (unless `ignore_existing` is `false`). A baselined issue triggers only after it stops matching and matches again.
+
+**Command comment** — an issue comment from an allowed user whose body starts with `/lassie`. The text after it becomes a reply. Every other comment is ignored.
+
+**Marker** — the hidden HTML comment `<!-- lassie-whistle -->` at the end of every comment the connector posts. It posts with the user's own token, so the marker is how it recognizes and skips its own comments.

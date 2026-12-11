@@ -2,49 +2,43 @@
 
 ## Development setup
 
-lassie-whistle uses Go; the required version is in `go.mod`. No other toolchain dependencies:
+lassie-whistle uses TypeScript on Node; the required Node version is in `package.json` `engines`.
 
 ```bash
-go test ./...
+npm install
+npm test
 ```
 
 Keep changes small and limited to the current task. Run the relevant tests and explain important design decisions as part of the review.
 
 ## Architecture
 
-- `cmd/lassie-whistle` is the executable and composition root.
-- `internal/domain` contains core entities and lifecycle rules. It must not depend on adapters or external libraries.
-- `internal/app` contains use cases, scheduling, and ports.
-- `internal/adapters` contains inbound and outbound infrastructure implementations.
-- Dependencies point inward: adapters depend on the application/domain, not the reverse.
-- Organize adapters by capability. Persistence lives in `adapters/persistence/sqlite`, configuration in `adapters/config`, the GitHub client in `adapters/github`, and the Lassie client in `adapters/lassie`.
-- Translate external formats into domain types at adapter boundaries. YAML file types belong in their YAML adapters, not in the domain.
-- HTTP clients belong in their adapters; business behavior belongs in `internal/app`.
+- `src/main.ts` is the composition root.
+- `src/core` contains the flow and its ports. It must not import adapters, connectors, or external libraries.
+- `src/adapters` contains infrastructure: configuration in `adapters/config`, the Lassie client in `adapters/lassie`, state in `adapters/store`.
+- `src/connectors/<name>` contains a built-in connector. It may only import the public types in `src/api.ts`, never the core or adapters, exactly like an outside connector.
+- Dependencies point inward: adapters and connectors depend on the core's types, not the reverse.
+- Translate external formats into core types at the boundary. YAML, JSON and SQL shapes belong in their adapters.
 
-## Go conventions
+## TypeScript conventions
 
-- Run `gofmt` on changed Go files.
-- Prefer the standard library and keep third-party dependencies minimal and justified.
-- Organize files for readability: supporting types, the main type, methods belonging to that type, then package-level functions. Group related declarations differently when that is clearer.
-- Declaration order does not affect Go compilation. Public entry points may appear before internal helpers so package capabilities are easy to discover.
-- Methods are associated with a receiver type, not stored inside a struct. Receiver types and their methods must be in the same package, but may be in different files.
-- Use value receivers for methods that only read a small value. Use pointer receivers when the method mutates the value or when consistency requires it.
-- Name files after their main concept, using snake_case when needed. For example, `TaskRun` lives in `task_run.go`.
-- Wrap errors with context using `%w` when callers may need to inspect the underlying error.
+- Only erasable syntax (Node runs the sources directly): no `enum`, no `namespace`, no parameter properties. `tsconfig.json` enforces it with `erasableSyntaxOnly`.
+- Relative imports use the `.ts` extension.
+- Prefer Node's standard library (`fetch`, `node:sqlite`, `node:test`) and keep dependencies minimal and justified.
+- Prefer plain functions and object literals over classes; use a class when it clearly reads better.
+- Name files after their main concept, in kebab-case: `event-relay.ts`.
+- Wrap errors with context: `new Error("create run", { cause: err })`.
 
 ## Tests and verification
 
-- Keep unit tests beside the code in `_test.go` files. Go excludes them from normal application builds.
+- Keep tests beside the code in `*.test.ts` files, run with `node --test`.
 - Use table-driven tests for multiple cases of the same behavior.
-- Use `t.TempDir()` for temporary files and `testdata` for checked-in fixtures when needed.
-- Split tests by external dependencies: unit tests are the default and must run without external tools; tests that need real external software (a running Lassie, the real GitHub API) carry the `//go:build integration` tag and run with `go test -tags integration ./...`.
-- Mock external tools through a small interface seam owned by the adapter, with hand-written fakes; avoid external mocking libraries.
-- Mark shared test helpers with `t.Helper()`.
+- Use a temporary directory (`fs.mkdtempSync`) for files and `testdata/` for checked-in fixtures when needed.
+- Unit tests are the default and must run without external services. Tests that need a running Lassie or the real GitHub API live in `*.integration.test.ts` and run with `npm run test:integration`.
+- Fake external services through a small interface owned by the core or the adapter, with hand-written fakes; avoid mocking libraries.
 - Run these checks for completed tasks:
 
 ```bash
-go test ./...
-go vet ./...
+npm test
+npm run typecheck
 ```
-
-`go vet` performs useful checks but is not a complete linter. A separate linting setup may be added deliberately.
