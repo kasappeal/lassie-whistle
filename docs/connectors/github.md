@@ -50,7 +50,7 @@ If-None-Match: <etag from the last poll>
 - Items with a `pull_request` field are pull requests and are skipped.
 - With no filter, issues whose author is not an allowed user are skipped.
 
-Each matching issue that is not baselined is sent to `core.trigger` (a linked issue whose run still exists is a no-op in the core). The input is:
+Each matching issue that is not baselined is sent to `core.createRun` (an issue that already has a run gets `exists` and nothing happens). The input is:
 
 ```text
 <issue title>
@@ -62,7 +62,7 @@ GitHub issue: <owner>/<repo>#<number> (<issue URL>)
 
 On `busy`, the issue is tried again on the next poll.
 
-**Baseline.** On the connector's first start with `ignore_existing: true`, every matching issue is baselined instead of triggered. A baselined issue that no longer appears in the matching list loses its baseline mark, so it triggers the next time it matches (for example, after being unassigned and assigned again).
+**Baseline.** On the connector's first start with `ignore_existing: true`, every matching issue is baselined instead of sent to `core.createRun`. A baselined issue that no longer appears in the matching list loses its baseline mark, so it starts a run the next time it matches (for example, after being unassigned and assigned again).
 
 **Pull requests.** Linking the pull request to the issue is the workflow's job: its PR step (a `command` step running `gh pr create`, for example) writes `Closes <owner>/<repo>#<number>` in the PR body. whistle never pushes or opens pull requests. Lassie names the run branch `lassie/<run-id>`; the connector cannot choose it.
 
@@ -81,17 +81,17 @@ A comment is a command comment when all of these are true:
 - it has no marker,
 - the connector has not handled it before (edits of an already handled comment are ignored).
 
-The text after `/lassie` is sent to `core.reply`. On `delivered` or `held`, the connector adds a 👀 reaction to the comment. On `not_linked`, the comment is ignored.
+The text after `/lassie` is sent to `core.addMessage`. On `delivered` or `held`, the connector adds a 👀 reaction to the comment. On `no_run`, the comment is ignored.
 
 On the connector's first start, comments older than the start are not read.
 
-## Reports
+## Updates
 
-Each report is a new issue comment ending with the marker `<!-- lassie-whistle -->`, which is how the connector skips its own comments (they are posted with the user's token, so they look like the user's).
+The connector shows six updates, each as a new issue comment ending with the marker `<!-- lassie-whistle -->`, which is how the connector skips its own comments (they are posted with the user's token, so they look like the user's). It ignores every other update.
 
-| Report | Comment |
+| Update | Comment |
 |---|---|
-| `started` | Run `<short id>` started (`<slug>`). How to talk to it: `/lassie <text>`. |
+| `created` | Run `<short id>` started (`<slug>`). How to talk to it: `/lassie <text>`. |
 | `needs_user` | The question, and how to answer: `/lassie <answer>`. |
 | `recovered` | The run was interrupted and waits; `/lassie <text>` resumes it. |
 | `succeeded` | Each step's summary. |

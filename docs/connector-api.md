@@ -6,13 +6,13 @@ A connector runs **inside the whistle process with full trust**: it gets the use
 
 ## What a connector does
 
-- **Detects** work and replies on its platform, in its own loop: polling, a streaming connection, Socket Mode — its choice.
+- **Detects** work and messages on its platform, in its own loop: polling, a streaming connection, Socket Mode — its choice.
 - **Decides** what counts: filters, allowed users, the command form (`/lassie`, `@bot`, ...), and skipping its own messages.
-- **Calls the core**: `trigger` to start a run for a thread, `reply` to send text to a thread's run.
-- **Posts reports** the core gives it, formatted for its platform.
+- **Calls the core**: `createRun` to start a run for a thread, `addMessage` to send text to a thread's run.
+- **Publishes updates** the core gives it: it decides which ones to show and how they look on its platform.
 - **Keeps its own state** (cursors, ETags, handled message IDs) in the store the core gives it.
 
-The core owns everything else: links between threads and runs, the Lassie API, the event stream, and choosing between answer and message.
+The core owns everything else: the Lassie API, the event stream, finding a thread's run by its [source](glossary.md#core), and choosing between answer and message.
 
 ## The interface
 
@@ -31,16 +31,16 @@ export interface ConnectorContext {
 }
 
 export interface Connector {
-  run(signal: AbortSignal): Promise<void>;             // detect until aborted
-  post(thread: string, report: Report): Promise<void>; // show a report in the thread
+  run(signal: AbortSignal): Promise<void>;                  // detect until aborted
+  publish(thread: string, update: Update): Promise<void>;   // called for every update of this connector's runs
 }
 
 export interface Core {
-  trigger(t: Trigger): Promise<"started" | "linked" | "busy">;
-  reply(r: Reply): Promise<"delivered" | "held" | "not_linked">;
+  createRun(r: NewRun): Promise<"started" | "exists" | "busy">;
+  addMessage(m: NewMessage): Promise<"delivered" | "held" | "no_run">;
 }
 
-export interface Trigger {
+export interface NewRun {
   thread: string;      // stable ID, unique within this connector, e.g. "kasappeal/lassie#12"
   project: string;     // Lassie project
   workflow?: string;   // omitted: the coordinator triages
@@ -48,18 +48,27 @@ export interface Trigger {
   input: string;       // the task text for Lassie
 }
 
-export interface Reply {
+export interface NewMessage {
   thread: string;
-  text: string;
+  text: string;        // sent as is; add the author yourself if you want it known ("@user: ...")
 }
 
-export type Report =
+export type Update =
+  | { kind: "created"; run: RunInfo }
   | { kind: "started"; run: RunInfo }
+  | { kind: "triaged"; run: RunInfo; workflow: string; title: string; slug: string }
+  | { kind: "workflow_replaced"; run: RunInfo; workflow: string }
+  | { kind: "step_started"; run: RunInfo; step: string }
+  | { kind: "step_reported"; run: RunInfo; step: string; status: "succeeded" | "failed"; summary: string }
+  | { kind: "step_rewound"; run: RunInfo; from: string; to: string; attempt: number }
   | { kind: "needs_user"; run: RunInfo; question: string }
+  | { kind: "answered"; run: RunInfo; text: string }
+  | { kind: "messaged"; run: RunInfo; text: string }
   | { kind: "recovered"; run: RunInfo }
   | { kind: "succeeded"; run: RunInfo; steps: { id: string; summary: string }[] }
   | { kind: "failed"; run: RunInfo; error: string }
-  | { kind: "cancelled"; run: RunInfo };
+  | { kind: "cancelled"; run: RunInfo }
+  | { kind: "deleted"; run: RunInfo };
 
 export interface RunInfo {
   id: string;
@@ -80,11 +89,14 @@ export interface Logger {
 }
 ```
 
+What each call does and when each update comes is in the [flow](flow.md).
+
 Rules:
 
 - `run` returns when `signal` is aborted. If it throws, the core logs the error and calls `run` again after a delay.
-- A thread ID must stay the same for the life of the thread. The core links `<connector name>` + `<thread>`, so two connectors can use the same thread IDs.
-- Errors thrown by `post` are logged by the core; the report is not retried.
+- A thread ID must stay the same for the life of the thread. The run's source is `<connector name>:<thread>`, so two connectors can use the same thread IDs.
+- `publish` gets every update of the connector's runs, including runs the coordinator started from them. It must ignore update kinds it does not know: new kinds can be added without a major version.
+- Errors thrown by `publish` are logged by the core; the update is not retried.
 
 ## Loading
 
@@ -106,13 +118,14 @@ const create: CreateConnector = ({ config, core, log }) => ({
   async run(signal) {
     while (!signal.aborted) {
       // poll the platform, then:
-      // await core.trigger({ thread, project, title, input });
-      // await core.reply({ thread, text });
+      // await core.createRun({ thread, project, title, input });
+      // await core.addMessage({ thread, text });
       await sleep(60_000, undefined, { signal }).catch(() => {});
     }
   },
-  async post(thread, report) {
-    log.info("report", { thread, kind: report.kind });
+  async publish(thread, update) {
+    if (update.kind === "needs_user") log.info("question", { thread, question: update.question });
+    // ignore every other kind
   },
 });
 

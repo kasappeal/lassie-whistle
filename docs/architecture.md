@@ -4,11 +4,11 @@ How whistle is built. Terms are defined in the [glossary](glossary.md); the beha
 
 ## The one-sentence version
 
-whistle is a small local bridge: connectors bring work and replies from outside platforms, the core turns them into Lassie API calls and turns Lassie's event stream back into reports, keeping just enough state to never act twice on the same thing.
+whistle is a small local bridge: connectors bring work and messages from outside platforms, the core turns them into Lassie API calls and turns Lassie's event stream back into updates for each connector. Lassie remembers which thread each run belongs to (the run's source), so whistle keeps very little state.
 
 ## Boundaries
 
-- **Lassie stays untouched.** whistle uses only Lassie's public HTTP API (`POST /v1/runs`, `GET /v1/runs/{id}`, `POST /v1/runs/{id}/answer`, `POST /v1/runs/{id}/message`, `GET /v1/events/stream`). If whistle needs something Lassie does not offer, that is a Lassie change, agreed separately.
+- **Only Lassie's public API.** whistle uses only Lassie's public HTTP API (`POST /v1/runs`, `GET /v1/runs?source=`, `GET /v1/runs/{id}`, `POST /v1/runs/{id}/answer`, `POST /v1/runs/{id}/message`, `GET /v1/events/stream`). If whistle needs something Lassie does not offer, that is a Lassie change, agreed separately. The run [source](glossary.md#core) is one such change.
 - **Local-first.** whistle runs on the same machine as Lassie. No webhooks, no public endpoint, no auth on the Lassie API.
 - **The core knows no platform.** Anything specific to GitHub, Slack, Linear, ... lives in a connector.
 - **whistle never touches git.** Branches, pushes and pull requests belong to Lassie workflows.
@@ -30,22 +30,22 @@ Dependencies point inward only. The core knows nothing about adapters or connect
 src/
 ├── main.ts           composition root: load config, load connectors, run until stopped
 ├── api.ts            the public connector API types (the package's export)
-├── core/             triggers, replies, links, event relay, reports + ports
+├── core/             createRun, addMessage, event routing, updates + ports
 ├── adapters/
 │   ├── config/       the YAML configuration
 │   ├── lassie/       Lassie HTTP client and event stream reader
-│   └── store/        node:sqlite: links, held replies, cursor, connector stores
+│   └── store/        node:sqlite: held messages, cursor, connector stores
 └── connectors/
     └── github/       the built-in GitHub connector
 ```
 
 ### Core (`src/core`)
 
-The [flow](flow.md): `trigger`, `reply`, and the event relay. It talks to the outside only through ports:
+The [flow](flow.md): `createRun`, `addMessage`, and event routing over one connection to the Lassie event stream. It talks to the outside only through ports:
 
-- `Lassie` — create a run, get a run, answer, message, stream events from a sequence number.
-- `CoreStore` — links, held replies, the event cursor.
-- `Connector` — from the [connector API](connector-api.md): `post` reports.
+- `Lassie` — create a run, list runs by source, get a run, answer, message, stream events from a sequence number.
+- `CoreStore` — held messages, the event cursor.
+- `Connector` — from the [connector API](connector-api.md): `publish` updates.
 
 ### Adapters (`src/adapters`)
 

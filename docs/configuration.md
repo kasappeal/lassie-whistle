@@ -25,7 +25,7 @@ connectors:
 
 ## `connectors`
 
-A map of connectors, keyed by a name you choose (`github-personal`, `github-bot`, ...). The name identifies the connector's links and state, so renaming it is like removing the connector and adding a new one. At least one connector is required.
+A map of connectors, keyed by a name you choose (`github-personal`, `github-bot`, ...). The name is the first part of the [source](glossary.md#core) of every run the connector starts, and it keys the connector's state, so renaming it is like removing the connector and adding a new one: its existing runs no longer reach it. A name must not contain `:`. At least one connector is required.
 
 | Field | Meaning |
 |---|---|
@@ -34,4 +34,4 @@ A map of connectors, keyed by a name you choose (`github-personal`, `github-bot`
 
 ## State
 
-whistle keeps its state (links, held replies, the event cursor, and each connector's store) in SQLite at `~/.local/share/lassie/whistle/whistle.db` (`$XDG_DATA_HOME/lassie/whistle/whistle.db` when set). Deleting it is like a first start.
+whistle keeps its state (held messages, the event cursor, and each connector's store) in SQLite at `~/.local/share/lassie/whistle/whistle.db` (`$XDG_DATA_HOME/lassie/whistle/whistle.db` when set). Deleting it is like a first start.
